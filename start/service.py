@@ -1,26 +1,36 @@
 import argparse
 from dataclasses import asdict
 
-from start import cards, evidence, installation
+from start import cards, evidence, installation, swimoff
 from start.cards import get_current_card
 from start.evidence import find_launch_receipt, get_run, list_runs_in_start_order
 from start.installation import get_installation_outcome, install_correction, install_initial_cards
 from start.launch import launch_heat
+from start.swimoff import block_swimoff, get_swimoff_run, install_swimoff_card, launch_swimoff, swimoff_state
 from swimcore import JsonHandler, LocalServer, Problem, fields, identifier, initialize, positive_int, store, text
 
 
 def initialize_start_store(database):
-    initialize(database, cards.SCHEMA, evidence.SCHEMA, installation.SCHEMA)
+    initialize(database, cards.SCHEMA, evidence.SCHEMA, installation.SCHEMA, swimoff.SCHEMA)
 
 
 class StartHandler(JsonHandler):
     def dispatch(self, operation, body):
-        if operation in ('install_initial', 'install_correction', 'launch'):
+        if operation in ('install_initial', 'install_correction', 'launch', 'install_swimoff',
+                         'swimoff_launch', 'swimoff_block'):
             with store(self.server.database, write=True) as db:
                 if operation == 'install_initial':
                     return install_initial_cards(db, body)
                 if operation == 'install_correction':
                     return install_correction(db, body)
+                if operation == 'install_swimoff':
+                    return install_swimoff_card(db, body)
+                if operation == 'swimoff_launch':
+                    fields(body, ('project', 'card', 'request'))
+                    return launch_swimoff(db, **body)
+                if operation == 'swimoff_block':
+                    fields(body, ('project',))
+                    return block_swimoff(db, body['project'])
                 fields(body, ('project', 'group', 'card', 'request'))
                 project = identifier(body['project'], 'project')
                 return asdict(launch_heat(db, project, body['group'], body['card'], body['request']))
@@ -30,7 +40,14 @@ class StartHandler(JsonHandler):
     def read_operation(self, db, operation, body):
         if operation == 'run':
             fields(body, ('run_id',))
-            return asdict(get_run(db, text(body['run_id'], 'run_id')))
+            run_id = text(body['run_id'], 'run_id')
+            special = get_swimoff_run(db, run_id)
+            if special is not None:
+                return special
+            return asdict(get_run(db, run_id))
+        if operation == 'swimoff_state':
+            fields(body, ('project',))
+            return swimoff_state(db, body['project'])
         if operation not in ('current_card', 'installation', 'launch_receipt', 'runs'):
             raise Problem(404, 'unknown_operation', operation)
         project = identifier(body.get('project'), 'project')

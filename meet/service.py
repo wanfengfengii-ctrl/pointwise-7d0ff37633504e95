@@ -1,10 +1,11 @@
 import argparse
 from dataclasses import asdict
 
-from close import finishes, receipts
+from close import finishes, receipts, swimoff
 from close.finishes import record_finish
 from close.program import close_event
 from close.receipts import get_frozen_book
+from close.swimoff import get_swimoff_status, request_concession, request_swimoff
 from meet import events, heats
 from meet.events import get_event, setup_event
 from qualification import dispatch, install_receipts, ranking, revisions
@@ -19,7 +20,12 @@ from timing.readings import get_prelim_reading, record_prelim_reading
 def initialize_results_store(database):
     initialize(database, events.SCHEMA, heats.SCHEMA, readings.SCHEMA, prelim_results.SCHEMA,
                ranking.SCHEMA, dispatch.SCHEMA, install_receipts.SCHEMA, revisions.SCHEMA,
-               finishes.SCHEMA, receipts.SCHEMA)
+               finishes.SCHEMA, receipts.SCHEMA, swimoff.SCHEMA)
+    with store(database, write=True) as db:
+        columns = {row['name'] for row in db.execute('PRAGMA table_info(events)')}
+        if 'swimoff' not in columns:
+            db.execute('ALTER TABLE events ADD COLUMN swimoff INTEGER NOT NULL DEFAULT 0'
+                       " CHECK (swimoff IN (0, 1))")
 
 
 class ResultsHandler(JsonHandler):
@@ -31,6 +37,16 @@ class ResultsHandler(JsonHandler):
         if operation in ('setup', 'prelim_read', 'verify'):
             with store(database, write=True) as db:
                 return self.write_operation(db, operation, body)
+        if operation == 'swimoff':
+            fields(body, ('project', 'request'))
+            return request_swimoff(database, peer, **body)
+        if operation == 'swimoff_concede':
+            fields(body, ('project', 'competitor', 'request'))
+            return request_concession(database, peer, **body)
+        if operation == 'swimoff_status':
+            fields(body, ('project',))
+            with store(database) as db:
+                return get_swimoff_status(db, peer, body['project'])
         if operation not in ('publish', 'correct', 'close', 'status', 'event', 'reading', 'book'):
             raise Problem(404, 'unknown_operation', operation)
         project = identifier(body.get('project'), 'project')
@@ -48,7 +64,7 @@ class ResultsHandler(JsonHandler):
 
     def write_operation(self, db, operation, body):
         if operation == 'setup':
-            fields(body, ('project', 'capacity', 'entries'))
+            fields(body, ('project', 'capacity', 'entries'), ('swimoff',))
             return setup_event(db, **body).payload()
         project = identifier(body.get('project'), 'project')
         if operation == 'prelim_read':

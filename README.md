@@ -45,7 +45,7 @@ python3 -B -m meet.service results.sqlite --port 8010 --site-port 8011
 
 | 路由 | JSON 字段 | 返回 |
 | --- | --- | --- |
-| `/setup` | `project`, `capacity`, `entries`，每项含 `competitor`, `attempt` | 锁定的项目和按任次排列的选手表。同参重做可调整表行到达顺序 |
+| `/setup` | `project`, `capacity`, `entries`，每项含 `competitor`, `attempt`，可选布尔 `swimoff` | 锁定的项目和按任次排列的选手表。同参重做可调整表行到达顺序。开项后改启用选项返回 409 |
 | `/event` | `project` | 项目和锁定选手表 |
 | `/prelim_read` | `project`, `reading`, `attempt`, `state`，计时时另需 `ms` | `state` 取 `timed` 或 `absent`。缺席的 `ms` 可省略或置 `null`。同任次等价值异号可留证，矛盾值冲突 |
 | `/reading` | `project`, `reading` | 原读记录 |
@@ -54,8 +54,11 @@ python3 -B -m meet.service results.sqlite --port 8010 --site-port 8011
 | `/correct` | `project`, `correction`, `competitor`, `ms` | 本次更正榜及办理状态，查实后带原 `installation` |
 | `/status` | `project`，可选 `correction` | 当前 `official`、`confirmed_installation`，指定更正号时另带该次更正状态。尚无正式榜或已确认安装时相应值为 `null` |
 | `/finish` | `run_id`, `lane`, `state`，完赛时另需 `ms` | `state` 取 `finished` 或 `dnf`。未完赛的 `ms` 可省略或置 `null`。回执带选手、泳道、实跑和终点记录号 |
-| `/close` | `project`, `book` | 齐备后冻结场册，或按同号原样复领 |
+| `/close` | `project`, `book` | 齐备后冻结场册，或按同号原样复领。启用项目尚有未结清的加赛席位时返回 202 和 `missing` |
 | `/book` | `project`, `book` | 已经冻结的场册 |
+| `/swimoff` | `project`, `request` | 单席加赛卡，含 `card`、按原泳道的 `lanes` 及 `original_finish_ids`。尚待核实返回 202 和 `state: pending`，装妥后 `state: installed` |
+| `/swimoff_concede` | `project`, `competitor`, `request` | 让席原执，`seat` 为另一名并列者。结局未知时返回 202 和 `state: pending` |
+| `/swimoff_status` | `project` | `card`、`installation`、`concession`、`launch`；只读 |
 
 ### 发令端
 
@@ -67,8 +70,10 @@ python3 -B -m meet.service results.sqlite --port 8010 --site-port 8011
 | `/run` | `run_id` | 实际开跑证据 |
 | `/runs` | `project` | 按实际发令顺序返回的 `runs` 数组 |
 | `/installation` | `project`, `installation` | 原安装结局，初装号为 `initial`，更正安装号为 `correction:` 加更正号 |
+| `/swimoff_launch` | `project`, `card`, `request` | 已装妥加赛卡的首发回执，含 `run_id` 和实际 `lanes` |
+| `/swimoff_state` | `project` | 现场持有的加赛卡、实跑及让席封锁状态；只读 |
 
-`/install_initial` 和 `/install_correction` 供成绩端调用。现场一次提交名单和安装结局。安装结果带项目、安装号、排名版本、当时的两组卡及保留的实跑号。已经开跑的卡可用原请求号复领。已经替换且未使用的卡无法首次开跑。名单相同的未跑组可继续使用当前卡。
+`/install_initial` 和 `/install_correction` 供成绩端调用。现场一次提交名单和安装结局。安装结果带项目、安装号、排名版本、当时的两组卡及保留的实跑号。已经开跑的卡可用原请求号复领。已经替换且未使用的卡无法首次开跑。名单相同的未跑组可继续使用当前卡。`/install_swimoff` 与 `/swimoff_block` 同样供成绩端调用，分别装加赛卡和登记让席封锁。
 
 ## 错误及重复办理
 
@@ -78,4 +83,4 @@ python3 -B -m meet.service results.sqlite --port 8010 --site-port 8011
 
 ## 回归
 
-预赛套件覆盖任次配置复投、同值反序到达、逐任次缺件、等价原读及合格人数不足。发令套件覆盖成绩端关闭时的开跑、并发首发和初装失答。更正套件覆盖实跑后失答、投递过程中开跑、新卡先安装、原安装应答失答后重开和跨项目继续办理。场册套件覆盖空泳道、未用卡、终点资料缺件、按时间排位、并列、未完赛、反序开跑和冻结结果复领。测试对两个本机 HTTP 服务发出请求，使用测试临时目录保存独立的数据库。
+预赛套件覆盖任次配置复投、同值反序到达、逐任次缺件、等价原读及合格人数不足。发令套件覆盖成绩端关闭时的开跑、并发首发和初装失答。更正套件覆盖实跑后失答、投递过程中开跑、新卡先安装、原安装应答失答后重开和跨项目继续办理。场册套件覆盖空泳道、未用卡、终点资料缺件、按时间排位、并列、未完赛、反序开跑和冻结结果复领。加赛套件覆盖启用锁定、触发判定、原泳道及原终点依据、让席先于装卡和装卡结局未知、发令先成立、迟来装卡、失答续办及 202 欠项。测试对两个本机 HTTP 服务发出请求，使用测试临时目录保存独立的数据库。

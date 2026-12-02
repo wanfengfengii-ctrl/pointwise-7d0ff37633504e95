@@ -119,6 +119,11 @@ def install_correction(db, proposal):
     occupied = {entry['competitor'] for run in runs for entry in run.lanes}
     started_groups = {run.group for run in runs}
     remaining = (name for name in ranked if name not in occupied)
-    slots = (slot for slot in ordered_final_slots(rules) if slot[0] not in started_groups)
-    groups = fill_lanes(remaining, slots)
+    if started_groups != {1, 2}:
+        slots = (slot for slot in ordered_final_slots(rules) if slot[0] not in started_groups)
+        groups = fill_lanes(remaining, slots)
+    else:
+        # Both original groups already ran; keep their cards and lanes untouched.
+        groups = [{'group': group, 'lanes': get_current_card(db, project, group).lanes}
+                  for group in (1, 2)]
     return register_installation(db, proposal, groups, runs)
